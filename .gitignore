@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Ambienti virtuali
+.venv/
+venv/
+
+# Dataset, checkpoint e risultati sperimentali
+data/
+results/
+checkpoints/
+*.pt
+*.pth
+*.ckpt
+*.npz
+
+# Jupyter / IDE
+.ipynb_checkpoints/
+.vscode/
