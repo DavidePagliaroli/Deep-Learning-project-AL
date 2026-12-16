@@ -195,13 +195,28 @@ Come per dataset.py, la scelta della strategia avviene tramite una funzione che 
 il nome della strategia alla funzione corrispondente
 
 - Random sampling: seleziona casualmente un sottoinsieme di campioni non etichettati
+
 - Max entropy sampling: seleziona i campioni non etichettati su cui la distribuzione predittiva 
   del modello ha entropia di Shannon massima, indicando incertezza massima del modello su tali campioni
   Riguarda la formula dell'entropia di shannon
 
-- MC dropout/BALD
+- MonteCarlo dropout/Bayesian Active Learning by Disagreement due tecniche diverse adottate insieme
+  questa combinazione viene utilizzata per superare i limiti di Max entropy
+  la CNN viene addestrata sui dati attualmente etichettati
+  Successivamente ogni dato non etichettato viene elaborato dal modello T volte
+  Il dropout sui layer convoluzionali fa si che l'elaborazione dello stesso dato non sia determininstica
+  (in sostanza e come se ponessi la stessa domanda ma a reti neurali leggermente diverse)
+  Successivamente BALD assegna uno score ad ogni elemento (entropia della media - media dell'entropia)
+  in sostanza BALD ricerca elementi tali per cui: T modelli sono sicuri dell'etichetta assegnata 
+  ma sono in disaccordo tra di loro
 
-- coreset
+  Una delle problematiche di questa tecnica è che potrebbero essere scelti elementi molto correlati tra di loro
+
+- coreset rispetto alla tecnica precedente che considerava l'incertezza del modello
+  ora consideriamo il processo di AL come un problema di copertura geometrica dello spazio delle feature
+  Semplicando di molto, l'algoritmo lavora in questo modo:
+  seleziona i punti non etichettati più distanti (isolati) dai punti etichettati nello spazio delle feature
+  ad ogni selezione ricalcola le distanze, continua fino alla fine del budget e invia i punti all'oracolo
 
 @torch.no_grad() disattiva il motore matematico che altrimenti calcolerebbe dei gradienti
 non utilizzati in questo specifico codice
