@@ -2,7 +2,39 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader, Subset
+from torch import nn
 
+#SONO STATE AGGIUNGIUNTE QUESTE DUE FUNZIONI
+"""
+make_loader => invece di generare il loader dentro il metodo della strategia (come avviene in max_entropy) 
+si delega a questa funzione
+"""
+def _make_loader(dataset, indices, batch_size):
+    """DataLoader sequenziale (shuffle=False) sul sottoinsieme 'indices' del dataset."""
+    subset = Subset(dataset, [int(i) for i in indices])
+    return DataLoader(subset, batch_size=batch_size, shuffle=False)
+ 
+"""
+Questo invece è fondamentale in quanto core set ha la necessità di analizzare i vettori di embedding
+per la scelta dell'elemento da etichettare
+"""
+def _compute_embeddings(model, dataset, indices, device, batch_size):
+    """Embedding (attivazioni dello strato FC prima del classificatore) dei campioni richiesti."""
+    loader = DataLoader(Subset(dataset, list(indices)), batch_size=batch_size, shuffle=False)
+    embeddings = []
+    for x, _ in loader:
+        _, emb = model(x.to(device), return_embedding=True)
+        embeddings.append(emb)
+    return torch.cat(embeddings)
+
+"""
+Metodo per riattiavare i dropout anche in modalità eval in quanto il dropout è necessario per BALD
+"""
+def _enable_mc_dropout(model):
+    model.eval()
+    for m in model.modules():
+        if isinstance(m, (nn.Dropout, nn.Dropout2d)):
+            m.train()
 
 def random_sampling(
     model, train_eval, labeled_indices, unlabeled_indices, budget, device,
@@ -49,10 +81,80 @@ def max_entropy_sampling(
     # Rimappatura dagli indici locali del Subset agli indici globali del training set
     return [int(unlabeled_indices[i]) for i in top_local_idx]
 
+@torch.no_grad()
+def bald_sampling(
+    model, train_eval, labeled_indices, unlabeled_indices, budget, device,
+    batch_size=128, rng=None, num_mc=20,
+):
+    unlabeled_indices = np.asarray(unlabeled_indices)
+    if budget >= len(unlabeled_indices):
+        return [int(i) for i in unlabeled_indices]
+
+    was_training = model.training_enable_mc_dropout(model)
+
+    loader = DataLoader(Subset(train_eval, unlabeled_indices.tolist()),
+                        batch_size=batch_size, shuffle=False)
+
+    scores = []
+    for x, _ in loader:
+        x = x.to(device)
+        sum_probs, sum_entropy = 0, 0
+        for _ in range(num_mc):
+            log_probs = F.log_softmax(model(x), dim=1)
+            probs = log_probs.exp()
+            sum_probs = sum_probs + probs
+            sum_entropy = sum_entropy - (probs * log_probs).sum(dim=1)
+        mean_probs = sum_probs / num_mc
+        entropy_of_mean = -torch.special.xlogy(mean_probs, mean_probs).sum(dim=1)
+        # BALD = H[media delle predizioni] - media delle H
+        scores.append((entropy_of_mean - sum_entropy / num_mc).cpu())
+
+    model.train(was_training)
+
+    top = torch.topk(torch.cat(scores), k=budget).indices.tolist()
+    return [int(unlabeled_indices[i]) for i in top]
+ 
+ 
+@torch.no_grad()
+def coreset_sampling(
+    model, train_eval, labeled_indices, unlabeled_indices, budget, device,
+    batch_size=128, rng=None,
+):
+    """k-Center-Greedy (Algoritmo 1 di Sener & Savarese, 2018)."""
+    unlabeled_indices = np.asarray(unlabeled_indices)
+    if budget >= len(unlabeled_indices):
+        return [int(i) for i in unlabeled_indices]
+ 
+    was_training = model.training
+    model.eval()
+    emb_u = _compute_embeddings(model, train_eval, unlabeled_indices.tolist(), device, batch_size)
+    emb_l = _compute_embeddings(
+        model, train_eval, np.asarray(labeled_indices).tolist(), device, batch_size
+    )
+    model.train(was_training)
+ 
+    # min_dist[i] = distanza del punto i dal centro più vicino (all'inizio: il pool etichettato)
+    min_dist = torch.full((len(emb_u),), float("inf"), device=emb_u.device)
+    for centers in emb_l.split(1024):  # a blocchi, per non saturare la memoria
+        dist = torch.cdist(emb_u, centers, compute_mode="donot_use_mm_for_euclid_dist")
+        min_dist = torch.minimum(min_dist, dist.min(dim=1).values)
+ 
+    selected = []
+    for _ in range(budget):
+        idx = int(torch.argmax(min_dist))  # il punto meno coperto
+        selected.append(int(unlabeled_indices[idx]))
+        # il punto scelto diventa un centro: aggiorno solo rispetto a lui
+        dist_new = torch.linalg.vector_norm(emb_u - emb_u[idx], dim=1)
+        min_dist = torch.minimum(min_dist, dist_new)
+        min_dist[idx] = -1.0  # non può essere riselezionato
+ 
+    return selected
 
 STRATEGIES = {
     "random": random_sampling,
     "entropy": max_entropy_sampling,
+    "bald" : bald_sampling,
+    "coreset": coreset_sampling,
 }
 
 
@@ -92,11 +194,14 @@ def select_samples(
 Come per dataset.py, la scelta della strategia avviene tramite una funzione che mappa
 il nome della strategia alla funzione corrispondente
 
-Random sampling: seleziona casualmente un sottoinsieme di campioni non etichettati
-Max entropy sampling: seleziona i campioni non etichettati su cui la distribuzione predittiva 
-del modello ha entropia di Shannon massima, indicando incertezza massima del modello su tali campioni
+- Random sampling: seleziona casualmente un sottoinsieme di campioni non etichettati
+- Max entropy sampling: seleziona i campioni non etichettati su cui la distribuzione predittiva 
+  del modello ha entropia di Shannon massima, indicando incertezza massima del modello su tali campioni
+  Riguarda la formula dell'entropia di shannon
 
-Riguarda la formula dell'entropia di shannon
+- MC dropout/BALD
+
+- coreset
 
 @torch.no_grad() disattiva il motore matematico che altrimenti calcolerebbe dei gradienti
 non utilizzati in questo specifico codice

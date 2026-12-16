@@ -3,7 +3,7 @@ from torch import nn
 
 
 class CustomCNN(nn.Module):
-    def __init__(self, in_channels, num_classes, emb_dim = 256, dropout_p = 0.3):
+    def __init__(self, in_channels, num_classes, emb_dim = 256, dropout_p = 0.3, conv_dropout_p = 0.1):
         super().__init__()
         self.features = nn.Sequential(
             # Blocco 1: 32x32 -> 16x16
@@ -15,6 +15,7 @@ class CustomCNN(nn.Module):
             nn.BatchNorm2d(64),
             nn.ReLU(inplace=True),
             nn.MaxPool2d(2),
+            nn.Dropout2d(conv_dropout_p),
 
             # Blocco 2: 16x16 -> 8x8
             nn.Conv2d(64, 128, kernel_size=3, padding=1),
@@ -24,6 +25,7 @@ class CustomCNN(nn.Module):
             nn.BatchNorm2d(128),
             nn.ReLU(inplace=True),
             nn.MaxPool2d(2),
+            nn.Dropout2d(conv_dropout_p),
 
             # Blocco 3: 8x8 -> 4x4
             nn.Conv2d(128, 256, kernel_size=3, padding=1),
@@ -33,6 +35,7 @@ class CustomCNN(nn.Module):
             nn.BatchNorm2d(256),
             nn.ReLU(inplace=True),
             nn.MaxPool2d(2),
+            nn.Dropout2d(conv_dropout_p),
 
             nn.AdaptiveAvgPool2d((1, 1)),
             nn.Flatten(),
