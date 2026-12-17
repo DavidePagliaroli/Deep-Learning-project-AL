@@ -90,7 +90,8 @@ def bald_sampling(
     if budget >= len(unlabeled_indices):
         return [int(i) for i in unlabeled_indices]
 
-    was_training = model.training_enable_mc_dropout(model)
+    was_training = model.training
+    _enable_mc_dropout(model)
 
     loader = DataLoader(Subset(train_eval, unlabeled_indices.tolist()),
                         batch_size=batch_size, shuffle=False)

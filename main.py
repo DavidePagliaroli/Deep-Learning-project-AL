@@ -133,9 +133,10 @@ def main():
         if not is_last:
             t0 = time.perf_counter()
             selected = select_samples(
-                strategy=args.strategy, model=model, dataset=train_eval,
+                strategy_name=args.strategy, model=model, train_eval=train_eval,
                 labeled_indices=labeled, unlabeled_indices=unlabeled,
-                budget=min(args.budget, len(unlabeled)), device=device, rng=rng)
+                budget=min(args.budget, len(unlabeled)), device=device,
+                batch_size=args.batch_size, rng=rng)
             selected = np.asarray(selected, dtype=np.int64)
             select_time = time.perf_counter() - t0
 
