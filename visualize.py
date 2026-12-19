@@ -102,7 +102,7 @@ def plot_curves(stats: pd.DataFrame, dataset: str, out_dir: Path):
         ax.fill_between(s["pct"], s["mean"] - std, s["mean"] + std,
                         color=line.get_color(), alpha=0.2, linewidth=0)
     ax.set_xlabel("Dati etichettati (%)")
-    ax.set_ylabel("Test accuracy (%)")
+    ax.set_ylabel("Test accuracy")
     ax.set_title(dataset)
     ax.grid(True, linestyle="--", alpha=0.5)
     ax.legend()
