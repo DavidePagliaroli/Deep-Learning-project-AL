@@ -40,8 +40,9 @@ def train_model(model, train_aug, labeled_indices, device, seed,
     g = torch.Generator()
     g.manual_seed(int(seed))
 
-    # Con BatchNorm un ultimo batch da 1 solo campione darebbe errore in train().
-    drop_last = len(subset) % batch_size == 1
+    # Scarto l'ultimo batch incompleto: pochi campioni sbilancerebbero le statistiche
+    # della BatchNorm. Con lo shuffle a ogni epoca nessun campione è escluso sempre.
+    drop_last = len(subset) > batch_size
 
     loader = DataLoader(
         subset,
