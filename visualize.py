@@ -193,10 +193,12 @@ def plot_embeddings(results_dir: Path, dataset: str, out_dir: Path, method: str,
     )
     shared_xy = project_2d(first["embeddings"][sample], method) if shared else None
 
+    projections = {}
     fig, axes = plt.subplots(1, len(strategies), figsize=(5 * len(strategies), 5), squeeze=False)
     for ax, strategy in zip(axes[0], strategies):
         d = data[strategy]
         xy = shared_xy if shared else project_2d(d["embeddings"][sample], method)
+        projections[strategy] = xy
 
         labeled = np.isin(sample, d["labeled"].astype(int))
         selected = np.isin(sample, d["selected"].astype(int))
@@ -218,20 +220,31 @@ def plot_embeddings(results_dir: Path, dataset: str, out_dir: Path, method: str,
     fig.savefig(out_dir / f"{method}_seed{seed}_round{round_idx:02d}.png", dpi=200)
     plt.close(fig)
 
-    # Stessa mappa colorata per classe: mostra quanto l'embedding separa le classi
+    # Stessa mappa colorata per classe (1 pannello se condivisa, 1 per strategia altrimenti)
     if "labels" in first:
-        xy = shared_xy if shared else project_2d(first["embeddings"][sample], method)
-        labels = first["labels"].astype(int).ravel()[sample]
-        num_classes = int(labels.max()) + 1
-        fig, ax = plt.subplots(figsize=(6, 5))
-        sc = ax.scatter(xy[:, 0], xy[:, 1], s=2, c=labels, linewidths=0,
-                        cmap="tab10" if num_classes <= 10 else "turbo",
-                        vmin=-0.5, vmax=9.5 if num_classes <= 10 else num_classes - 0.5)
-        fig.colorbar(sc, ax=ax, label="Classe")
-        ax.set_title(f"Classi - modello {style(strategies[0])[0]}, round {round_idx}")
-        ax.set_xticks([])
-        ax.set_yticks([])
-        fig.tight_layout()
+        to_plot = [strategies[0]] if shared else strategies
+        fig, axes = plt.subplots(
+            1, len(to_plot),
+            figsize=(5 * len(to_plot) + 1, 5),
+            squeeze=False,
+            constrained_layout=True,
+        )
+        for ax, strategy in zip(axes[0], to_plot):
+            d = data[strategy]
+            xy = projections[strategy]
+            labels = d["labels"].astype(int).ravel()[sample]
+            num_classes = int(labels.max()) + 1
+            sc = ax.scatter(
+                xy[:, 0], xy[:, 1], s=2, c=labels, linewidths=0,
+                cmap="tab10" if num_classes <= 10 else "turbo",
+                vmin=-0.5, vmax=9.5 if num_classes <= 10 else num_classes - 0.5,
+            )
+            ax.set_title("Proiezione condivisa" if shared else style(strategy)[0])
+            ax.set_xticks([])
+            ax.set_yticks([])
+
+        fig.colorbar(sc, ax=axes[0].tolist(), label="Classe", fraction=0.02, pad=0.02)
+        fig.suptitle(f"{dataset} - Classi ({method.upper()}), round {round_idx}, seed {seed}")
         fig.savefig(out_dir / f"{method}_classi_seed{seed}_round{round_idx:02d}.png", dpi=200)
         plt.close(fig)
 
