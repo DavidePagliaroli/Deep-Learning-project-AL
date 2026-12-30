@@ -10,38 +10,20 @@ from torch.utils.data import DataLoader, Subset
 
 
 def _to_labels(targets):
-    """Porta le etichette a un tensore 1D di interi (MedMNIST le da' con shape (B, 1))."""
+    
     return targets.view(-1).long()
 
 
 def train_model(model, train_aug, labeled_indices, device, seed,
                 epochs=25, batch_size=128, lr=1e-3, weight_decay=1e-2,
                 num_workers=2, verbose=False):
-    """Allena `model` sul sottoinsieme etichettato di `train_aug` (con augmentation).
+    #Allena `model` sul sottoinsieme etichettato di `train_aug` (con augmentation).
 
-    Args:
-        model: rete gia' inizializzata (nuova a ogni round).
-        train_aug: dataset di training con augmentation.
-        labeled_indices: indici del pool etichettato.
-        device: 'cuda' / 'cpu'.
-        seed: seed per l'ordine dei batch (e per l'augmentation). In main.py conviene
-              passare un valore diverso per round, ad es. seed + round.
-        epochs, batch_size, lr, weight_decay: iperparametri (AdamW + CosineAnnealingLR).
-        num_workers: processi del DataLoader (metti 0 se hai problemi su Colab).
-        verbose: se True stampa la loss media a ogni epoca.
-
-    Returns:
-        (model, history): modello addestrato (in eval()) e lista delle loss medie per epoca.
-    """
     subset = Subset(train_aug, [int(i) for i in labeled_indices])
 
-    # Generator dedicato: rende riproducibile l'ordine dei batch. Il DataLoader ricava da
-    # qui anche il base_seed dei worker, quindi anche l'augmentation risulta riproducibile.
     g = torch.Generator()
     g.manual_seed(int(seed))
 
-    # Scarto l'ultimo batch incompleto: pochi campioni sbilancerebbero le statistiche
-    # della BatchNorm. Con lo shuffle a ogni epoca nessun campione è escluso sempre.
     drop_last = len(subset) > batch_size
 
     loader = DataLoader(
@@ -87,15 +69,7 @@ def train_model(model, train_aug, labeled_indices, device, seed,
 
 @torch.no_grad()
 def evaluate(model, test_set, device, batch_size=256, num_workers=2):
-    """Valuta `model` su `test_set` in eval() e senza gradienti.
 
-    Returns:
-        dict con:
-          - test_acc: accuratezza
-          - balanced_acc: media dei recall per classe (utile per MedMNIST sbilanciato)
-          - macro_f1: media degli F1 per classe
-          - test_loss: cross-entropy media
-    """
     model = model.to(device)
     model.eval()
 
@@ -129,7 +103,7 @@ def evaluate(model, test_set, device, batch_size=256, num_workers=2):
     preds = torch.cat(all_preds)
     targets = torch.cat(all_targets)
 
-    # Matrice di confusione (righe = classe vera, colonne = predetta)
+    # Matrice di confusione
     cm = torch.bincount(
         targets * num_classes + preds, minlength=num_classes * num_classes
     ).view(num_classes, num_classes).double()
@@ -154,3 +128,10 @@ def evaluate(model, test_set, device, batch_size=256, num_workers=2):
         "macro_f1": macro_f1,
         "test_loss": total_loss / n_seen,
     }
+
+"""
+incapsula tutta la logica di addestramento e valutazione per il singolo round per un singolo round
+vengono normalizzate le etichette
+effettua il training per un determinato numero di epoche
+calcola le metriche...
+"""

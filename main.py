@@ -1,6 +1,4 @@
-"""main.py: loop di Active Learning (una run = dataset x strategia x seed).
-
-Esempio:
+"""
     python main.py --dataset cifar10 --strategy coreset --seed 0 \
         --data_dir ./data --out_dir /content/drive/MyDrive/AL_results
 """
@@ -79,7 +77,7 @@ def main():
     args = parse_args()
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
-    # --- Dataset ---------------------------------------------------------------------------
+    #Dataset
     train_aug, train_eval, test_set, meta = get_dataset(args.dataset, args.data_dir)
     num_train = len(train_eval)
 
@@ -88,14 +86,14 @@ def main():
         raise ValueError(f"Il protocollo richiede {needed} campioni etichettati ma il training set "
                          f"ne ha {num_train}: riduci init_size, budget o rounds.")
 
-    # --- Cartella della run e configurazione -----------------------------------------------
+    #Cartella della run e configurazione
     base_dir = args.out_dir if args.out_dir else get_base_dir()
     run_dir = get_run_dir(base_dir, args.dataset, args.strategy, args.seed)
     config = {**vars(args), "device": device, "num_train": num_train}
     save_config(run_dir, config)
     print(f"[run] {args.dataset} | {args.strategy} | seed {args.seed} | {device} | {run_dir}")
 
-    # --- Pool iniziale: dipende solo dal seed, quindi uguale per tutte le strategie --------
+    #Pool iniziale
     rng = np.random.default_rng(args.seed)
     labeled = rng.choice(num_train, size=args.init_size, replace=False).astype(np.int64)
     unlabeled = np.setdiff1d(np.arange(num_train), labeled)  # ordinato, deterministico
@@ -107,16 +105,14 @@ def main():
 
     t_start = time.perf_counter()
 
-    # --- Ciclo di Active Learning -----------------------------------------------------------
+    #Ciclo di Active Learning
     for r in range(args.rounds):
         is_last = r == args.rounds - 1
 
-        # 1. Modello nuovo da zero, con inizializzazione riproducibile
         set_seed(args.seed + r)
         model = CustomCNN(in_channels=meta["in_channels"],
                           num_classes=meta["num_classes"], **model_kwargs).to(device)
 
-        # 2. Addestramento sul pool etichettato (con augmentation)
         t0 = time.perf_counter()
         model, history = train_model(
             model, train_aug, labeled, device, seed=args.seed + r,
@@ -124,10 +120,8 @@ def main():
             weight_decay=args.weight_decay, num_workers=args.num_workers)
         train_time = time.perf_counter() - t0
 
-        # 3. Valutazione sul test set
         metrics = evaluate(model, test_set, device, num_workers=args.num_workers)
 
-        # 4. Query (non all'ultimo round): selezione su train_eval, senza augmentation
         selected = np.array([], dtype=np.int64)
         select_time = 0.0
         if not is_last:
@@ -140,11 +134,9 @@ def main():
             selected = np.asarray(selected, dtype=np.int64)
             select_time = time.perf_counter() - t0
 
-            # Controlli di coerenza: indici nuovi, senza duplicati, tutti non ancora etichettati
             assert len(np.unique(selected)) == len(selected), "indici duplicati in selected"
             assert np.isin(selected, unlabeled).all(), "selected contiene indici gia' etichettati"
 
-        # 5. Salvataggio incrementale (un solo record per round, tempi inclusi)
         record = {
             "round": r,
             "num_labeled": int(len(labeled)),
@@ -167,13 +159,28 @@ def main():
               f"acc={metrics['test_acc']:.4f} bal_acc={metrics['balanced_acc']:.4f} "
               f"train={train_time:.0f}s select={select_time:.0f}s")
 
-        # 6. Oracolo simulato: sposta gli indici selezionati da unlabeled a labeled
+        
         if not is_last:
             labeled = np.concatenate([labeled, selected])
-            unlabeled = np.setdiff1d(unlabeled, selected)  # resta ordinato
+            unlabeled = np.setdiff1d(unlabeled, selected) 
 
     print(f"[done] tempo totale {time.perf_counter() - t_start:.0f}s")
 
 
 if __name__ == "__main__":
     main()
+
+"""
+script per eseguire il singolo esperimento
+settando i parametri da riga di comando è possibile cambiare strategia, dataset, seed ...
+il metodo main prende i dati di addestramento (anche quelli con augmentation) e i dati di test
+effettua una verifica del budget
+se non è presente crea una cartella dove salvare i risultati
+crea il pool iniziale estraendo casualmente i campioni iniziali
+
+il ciclo for rappresenta il cuore dell'algoritmo di active learning
+1. si addestra il modello inizializzando da zero la cnn
+2. si valuta il modello sul test set
+3. si selezionano i campioni non etichettati secondo la strategia in esame
+4. si aggiorna il pool di dati non etichettati e il training set e si torna al punto 1
+"""
